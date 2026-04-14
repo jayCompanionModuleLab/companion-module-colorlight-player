@@ -1,5 +1,6 @@
 import type { InstanceBase } from '@companion-module/base'
 import type { StateCache } from './state'
+import type { DeviceInfoDisplayField } from './deviceInfo'
 
 /**
  * device config
@@ -7,7 +8,16 @@ import type { StateCache } from './state'
 export type DeviceConfig = {
   host: string
   port: number
-  protocol: 'Z-Protocol' | 'V-Protocol'
+  password: string
+  model: 'A100' | 'A200' | 'A500' | 'A800' | 'AX'
+  showAdvancedSettings: boolean
+  httpProtocol: 'http' | 'https'
+  requestTimeoutMs: number
+  brightnessPollIntervalMs: number
+  volumePollIntervalMs: number
+  inputModePollIntervalMs: number
+  colorLaunchModePollIntervalMs: number
+  infoPollIntervalMs: number
 }
 
 /**
@@ -34,6 +44,20 @@ export type FeedbackContext = ProcessorBase
  */
 export type StateContext = {
   triggerFeedbacks(...ids: string[]): void
+  setBrightnessVariables(deviceBrightness: number, brightnessPercent: number): void
+  setVolumeVariables(deviceVolume: number, volumePercent: number, maxVolume: number): void
+  setInputModeVariables(inputMode: string, inputModeLabel: string): void
+  setColorLaunchModeVariables(mode: number, modeLabel: string): void
+  setDeviceInfoVariables(
+    versionText: string,
+    playingName: string,
+    memTotal: number,
+    memFree: number,
+    storageTotal: number,
+    storageFree: number,
+    serialNo: string,
+    selectedField: DeviceInfoDisplayField
+  ): void
 }
 
 /**

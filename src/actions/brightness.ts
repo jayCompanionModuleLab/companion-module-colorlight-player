@@ -1,148 +1,56 @@
 import type { CompanionActionDefinition } from '@companion-module/base'
 import type { ActionContext } from '../types'
 import { logger } from '../log'
+import { mapPercentToDeviceBrightness, readBrightnessFromDevice, setBrightnessToDevice } from '../http/brightness'
 
 type OptionValues = {
-  deviceId: number
   brightness: number
-  isSelectAll: boolean
 }
 
-/**
- * Set brightness action
- */
-export function setupSetBrightnessAction(context: ActionContext) {
-  const action: CompanionActionDefinition = {
-    name: 'Adjust brightness',
+export function setupSetBrightnessAction(context: ActionContext): CompanionActionDefinition {
+  return {
+    name: 'Set brightness (HTTP)',
     options: [
       {
         type: 'number',
-        label: 'Device ID',
-        id: 'deviceId',
-        min: 1,
-        max: 64,
-        default: 1,
-        required: true,
-        isVisible: (action) => !action.isSelectAll
-      },
-      {
-        type: 'number',
-        label: 'Brightness',
+        label: 'Brightness (1-100)',
         id: 'brightness',
-        tooltip: 'Sets the brightness percent (0-100)',
-        min: 0,
+        min: 1,
         max: 100,
         default: 50,
-        step: 1.0,
-        required: true,
-        range: false
-      },
-      {
-        type: 'checkbox',
-        label: 'Send to all devices',
-        id: 'isSelectAll',
-        default: false
+        required: true
       }
     ],
     callback: async (action) => {
-      const { deviceId = 1, brightness = 50, isSelectAll = false } = action.options as OptionValues
-      const deviceIndex = deviceId - 1
-      let deviceIndexBuf: Buffer = Buffer.from([0xff, 0xff])
+      const { brightness = 50 } = action.options as OptionValues
+      const brightnessPercent = Math.max(1, Math.min(100, Math.round(brightness)))
+      const brightnessDevice = mapPercentToDeviceBrightness(brightnessPercent)
 
-      if (deviceIndex >= 0 && !isSelectAll) {
-        const buf = Buffer.alloc(2)
-
-        buf.writeUInt16LE(deviceIndex & 0xffff, 0)
-
-        deviceIndexBuf = buf
+      try {
+        await setBrightnessToDevice(context.config, brightnessDevice)
+        context.state.deviceBrightness = brightnessDevice
+        logger.info(`Set brightness success: ${brightnessPercent}% -> ${brightnessDevice}/255`)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        logger.error(`Set brightness request error: ${message}`)
       }
-
-      let command: number[] = []
-
-      if (context.config.protocol === 'V-Protocol') {
-        const transBrightness = brightness * 100
-        let brightnessBuf = Buffer.from([0x10, 0x27])
-
-        if (transBrightness >= 0) {
-          const buf = Buffer.alloc(2)
-
-          buf.writeUInt16LE(transBrightness & 0xffff, 0)
-
-          brightnessBuf = buf
-        }
-
-        command = [
-          0x50,
-          0x10,
-          0x00,
-          0x13,
-          0x00,
-          0x00,
-          0x00,
-          deviceIndexBuf[0],
-          deviceIndexBuf[1],
-          0x02,
-          0x00,
-          0x00,
-          0x00,
-          0x00,
-          0x00,
-          0x00,
-          0x00,
-          brightnessBuf[0],
-          brightnessBuf[1]
-        ]
-      }
-
-      if (context.config.protocol === 'Z-Protocol') {
-        const transBrightness = Math.round(brightness * 100) / 100 // Keep two decimal places
-        let brightnessBuf = Buffer.from([0x00, 0x00, 0x00, 0x00])
-
-        if (transBrightness >= 0) {
-          const buf = Buffer.alloc(4)
-
-          // 小端序写入
-          buf.writeFloatLE(transBrightness, 0)
-
-          brightnessBuf = buf
-        }
-
-        command = [
-          0x21,
-          0x00,
-          0x14,
-          0x00,
-          0x00,
-          0x00,
-          deviceIndexBuf[0],
-          deviceIndexBuf[1],
-          0x00,
-          0x00,
-          0x00,
-          0x00,
-          0x00,
-          0x00,
-          0x00,
-          0x00,
-          brightnessBuf[0],
-          brightnessBuf[1],
-          brightnessBuf[2],
-          brightnessBuf[3]
-        ]
-      }
-
-      if (command.length === 0) {
-        logger.warn(`Unsupported protocol: ${context.config.protocol}`)
-
-        return
-      }
-
-      const sendBuf = Buffer.from(command)
-      context.send(sendBuf)
-
-      logger.info('set brightness action trigger')
     }
   }
+}
 
-  return action
+export function setupReadBrightnessAction(context: ActionContext): CompanionActionDefinition {
+  return {
+    name: 'Read brightness now (HTTP)',
+    options: [],
+    callback: async () => {
+      try {
+        const brightnessDevice = await readBrightnessFromDevice(context.config)
+        context.state.deviceBrightness = brightnessDevice
+        logger.info(`Read brightness success: ${brightnessDevice}/255 (${context.state.brightnessPercent}%)`)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        logger.error(`Read brightness request error: ${message}`)
+      }
+    }
+  }
 }

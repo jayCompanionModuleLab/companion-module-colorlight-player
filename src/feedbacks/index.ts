@@ -1,28 +1,21 @@
 import type { CompanionFeedbackDefinitions } from '@companion-module/base'
 import type { FeedbackContext } from '../types'
 import { logger } from '../log'
-import { setupBlackScreenFeedback } from './blackScreen'
-import { setupFreezeScreenFeedback } from './freezeScreen'
+import { setupBrightnessFeedback } from './brightness'
 
 /**
  * feedbacks ID
  */
 export enum FEEDBACK_ID {
-  BLACK_SCREEN = 'blackScreen',
-  FREEZE_SCREEN = 'freezeScreen',
-  TEST_MODE = 'testMode',
-  SET_BRIGHTNESS = 'setBrightness',
-  SWITCH_PRESET = 'switchPreset'
+  SET_BRIGHTNESS = 'setBrightness'
 }
 
 /**
  * init feedbacks
  */
 export function setupFeedbacks(context: FeedbackContext): CompanionFeedbackDefinitions {
-  // all feedbacks
   const feedbacks: CompanionFeedbackDefinitions = {
-    [FEEDBACK_ID.BLACK_SCREEN]: setupBlackScreenFeedback(context),
-    [FEEDBACK_ID.FREEZE_SCREEN]: setupFreezeScreenFeedback(context)
+    [FEEDBACK_ID.SET_BRIGHTNESS]: setupBrightnessFeedback(context)
   }
 
   logger.info('Feedbacks setup completed.')

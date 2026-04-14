@@ -1,120 +1,94 @@
 import type { ConnectionContext } from './types'
-import { TCPHelper, InstanceStatus } from '@companion-module/base'
+import { InstanceStatus } from '@companion-module/base'
 import { logger } from './log'
-
-// tcp heartbeat interval
-const TCP_HEARTBEAT_INTERVAL = 1500
-// tcp reconnect interval
-const TCP_RECONNECT_INTERVAL = 3000
 
 class Connection {
   // connection context
   private context: ConnectionContext
-  // socket instance
-  private socket: TCPHelper | null = null
-  // heartbeat timer
-  private heartbeatTimer: NodeJS.Timeout | null = null
 
   constructor(context: ConnectionContext) {
     this.context = context
   }
 
   /**
-   * open connection
+   * build full http url
    */
-  private startHeartbeat(): void {
-    if (!this.context.config) return
-
-    const Z_PROTOCOL_HEARTBEAT = Buffer.from([0x99, 0x99, 0x04, 0x00])
-    const V_PROTOCOL_HEARTBEAT = Buffer.from([0x99, 0x99, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00])
-
-    let message: Buffer = V_PROTOCOL_HEARTBEAT
-
-    if (this.context.config.protocol === 'Z-Protocol') {
-      message = Z_PROTOCOL_HEARTBEAT
-    }
-
-    this.heartbeatTimer = setInterval(() => {
-      if (!this.socket?.isConnected) return
-
-      logger.info('Send heartbeat.')
-
-      this.socket.send(message)
-    }, TCP_HEARTBEAT_INTERVAL)
+  private buildUrl(path: string): string {
+    const protocol = this.context.config.httpProtocol ?? 'http'
+    const normalizedPath = path.startsWith('/') ? path : `/${path}`
+    return `${protocol}://${this.context.config.host}:${this.context.config.port}${normalizedPath}`
   }
 
   /**
-   * stop heartbeat
+   * get command api url
    */
-  private stopHeartbeat(): void {
-    if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer)
-      this.heartbeatTimer = null
-    }
+  private getCommandUrl(): string {
+    return this.buildUrl('/api/command')
   }
 
   /**
-   * bind socket events
+   * open transport
    */
-  private bindSockEvents(socket: TCPHelper): void {
-    socket.on('status_change', (status) => {
-      logger.info(`TCP connection status change, status: ${status}`)
-
-      // start heartbeat when connection is ok
-      if (status === InstanceStatus.Ok) {
-        this.startHeartbeat()
-      }
-
-      this.context.updateStatus(status)
-    })
-
-    socket.on('data', (buf) => {
-      logger.info(`TCP receive buffer, length: ${buf.length}`)
-    })
-
-    socket.on('error', (err) => {
-      logger.error(`TCP connection error: ${err.message}`)
-    })
-  }
-
-  /**
-   * open tcp connection
-   */
-  public open(host: string, port: number) {
-    // close previous connection
-    if (this.socket && (this.socket.isConnected || this.socket.isConnecting)) {
-      this.close()
+  public open(host: string, port: number): void {
+    if (!host || !port) {
+      this.context.updateStatus(InstanceStatus.BadConfig, 'Host or port is empty.')
+      return
     }
 
-    // create new socket instance
-    this.socket = new TCPHelper(host, port, {
-      reconnect: true,
-      reconnect_interval: TCP_RECONNECT_INTERVAL
-    })
-
-    // bind socket events
-    this.bindSockEvents(this.socket)
-
-    // update connection status
     this.context.updateStatus(InstanceStatus.Connecting)
+    logger.info(`HTTP transport ready: ${this.context.config.httpProtocol ?? 'http'}://${host}:${port}`)
+    this.context.updateStatus(InstanceStatus.Ok)
   }
 
   /**
-   * close connection
+   * close transport
    */
   public close(): void {
-    this.stopHeartbeat()
-    this.socket?.destroy()
-    this.socket = null
+    this.context.updateStatus(InstanceStatus.Disconnected)
   }
 
   /**
-   * send data
+   * send command data through http
    */
   public async send(data: Buffer): Promise<boolean> {
-    if (!this.socket?.isConnected) return false
+    const timeoutMs = Math.max(500, this.context.config.requestTimeoutMs ?? 3000)
+    const commandHex = data.toString('hex').toUpperCase()
+    const url = this.getCommandUrl()
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), timeoutMs)
 
-    return this.socket.send(data)
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          protocol: 'V-Protocol',
+          commandHex,
+          commandBytes: Array.from(data.values())
+        }),
+        signal: controller.signal
+      })
+
+      if (!response.ok) {
+        const message = `HTTP command failed: ${response.status} ${response.statusText}`
+        logger.error(`${message}, url=${url}, command=${commandHex}`)
+        this.context.updateStatus(InstanceStatus.ConnectionFailure, message)
+        return false
+      }
+
+      this.context.updateStatus(InstanceStatus.Ok)
+      logger.debug(`HTTP command sent: ${commandHex}`)
+      return true
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      logger.error(`HTTP command error: ${message}, url=${url}, command=${commandHex}`)
+      this.context.updateStatus(InstanceStatus.ConnectionFailure, message)
+      return false
+    } finally {
+      clearTimeout(timeout)
+    }
   }
 }
 

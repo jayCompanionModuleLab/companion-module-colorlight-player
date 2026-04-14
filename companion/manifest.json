@@ -1,8 +1,8 @@
 {
-  "id": "colorlight-processor",
-  "name": "colorlight-processor",
+  "id": "colorlight-player",
+  "name": "colorlight-player",
   "shortname": "colorlight",
-  "description": "colorlight-processor",
+  "description": "colorlight-player",
   "version": "1.1.3",
   "license": "MIT",
   "repository": "git+https://github.com/bitfocus/companion-module-colorlight-processor.git",
@@ -21,6 +21,6 @@
     "entrypoint": "../dist/index.js"
   },
   "manufacturer": "Colorlight",
-  "products": ["U-Series", "Z-Series", "X-Series", "V-Series", "VX-Series", "D-Series", "some S-Series"],
+  "products": ["A177", "A500", "AX"],
   "keywords": ["LED Processing"]
 }
